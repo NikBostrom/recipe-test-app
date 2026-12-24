@@ -9,6 +9,7 @@ import { useStored } from "@/lib/useStored";
 import type { Recipe } from "@/lib/types";
 
 const MAX_HISTORY = 25;
+const MIN_LOADER_MS = 1500; // always show the animation for at least a second
 const SUGGESTIONS = ["Cabbage soup", "Vegan lasagna", "Chicken tikka masala", "Sourdough bread", "Shakshuka"];
 
 type Tab = "search" | "saved";
@@ -79,12 +80,12 @@ export default function App() {
     if (!googleReady) return;
     setLoginOpen(false);
     setBusy("in");
-    setTimeout(() => signIn("google", { callbackUrl: "/" }), 1400);
+    setTimeout(() => signIn("google", { callbackUrl: "/" }), MIN_LOADER_MS);
   }
 
   function logout() {
     setBusy("out");
-    setTimeout(() => signOut({ callbackUrl: "/" }), 1400);
+    setTimeout(() => signOut({ callbackUrl: "/" }), MIN_LOADER_MS);
   }
 
   const shownHistory = history.filter((h) => h.toLowerCase().includes(q.trim().toLowerCase()));
