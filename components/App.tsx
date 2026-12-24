@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { signIn, signOut, useSession } from "next-auth/react";
+import FoodLoader from "./FoodLoader";
 import ThemeToggle from "./ThemeToggle";
 import RecipeCard from "./RecipeCard";
 import { useStored } from "@/lib/useStored";
@@ -10,10 +12,15 @@ const MAX_HISTORY = 25;
 const SUGGESTIONS = ["Cabbage soup", "Vegan lasagna", "Chicken tikka masala", "Sourdough bread", "Shakshuka"];
 
 type Tab = "search" | "saved";
+type Busy = null | "in" | "out";
 
 export default function App() {
-  const [history, setHistory, historyReady] = useStored<string[]>("rs:guest:history", []);
-  const [favs, setFavs, favsReady] = useStored<Recipe[]>("rs:guest:favs", []);
+  const { data: session, status } = useSession();
+  const user = session?.user;
+  const uid = user?.email ?? "guest"; // each account gets its own local list
+
+  const [history, setHistory, historyReady] = useStored<string[]>(`rs:${uid}:history`, []);
+  const [favs, setFavs, favsReady] = useStored<Recipe[]>(`rs:${uid}:favs`, []);
 
   const [tab, setTab] = useState<Tab>("search");
   const [q, setQ] = useState("");
@@ -22,6 +29,9 @@ export default function App() {
   const [error, setError] = useState("");
   const [searched, setSearched] = useState(false);
   const [dropdown, setDropdown] = useState(false);
+  const [busy, setBusy] = useState<Busy>(null);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [googleReady, setGoogleReady] = useState<boolean | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -31,6 +41,11 @@ export default function App() {
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, []);
+
+  useEffect(() => {
+    if (!loginOpen) return;
+    fetch("/api/auth/providers").then((r) => r.json()).then((p) => setGoogleReady(!!p?.google)).catch(() => setGoogleReady(false));
+  }, [loginOpen]);
 
   async function runSearch(term: string) {
     const query = term.trim();
@@ -60,6 +75,18 @@ export default function App() {
   const toggleFav = (r: Recipe) =>
     setFavs((f) => (f.some((x) => x.url === r.url) ? f.filter((x) => x.url !== r.url) : [r, ...f]));
 
+  function login() {
+    if (!googleReady) return;
+    setLoginOpen(false);
+    setBusy("in");
+    setTimeout(() => signIn("google", { callbackUrl: "/" }), 1400);
+  }
+
+  function logout() {
+    setBusy("out");
+    setTimeout(() => signOut({ callbackUrl: "/" }), 1400);
+  }
+
   const shownHistory = history.filter((h) => h.toLowerCase().includes(q.trim().toLowerCase()));
 
   return (
@@ -75,6 +102,19 @@ export default function App() {
           </nav>
           <div className="auth">
             <ThemeToggle />
+            {status === "loading" ? null : user ? (
+              <>
+                {user.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img className="avatar" src={user.image} alt="" referrerPolicy="no-referrer" />
+                ) : (
+                  <span className="avatar fallback">{(user.name ?? user.email ?? "?")[0].toUpperCase()}</span>
+                )}
+                <button className="btn ghost" onClick={logout}>Sign out</button>
+              </>
+            ) : (
+              <button className="btn solid" onClick={() => { setGoogleReady(null); setLoginOpen(true); }}>Sign in</button>
+            )}
           </div>
         </div>
       </header>
@@ -144,7 +184,7 @@ export default function App() {
           <>
             <section className="hero small">
               <h1>Saved recipes</h1>
-              <p>Saved in this browser.</p>
+              <p>{user ? `Saved in this browser for ${user.email}.` : "Saved in this browser. Sign in to keep a separate list per account."}</p>
             </section>
             {favsReady && favs.length === 0 ? (
               <div className="empty-box">
@@ -161,6 +201,24 @@ export default function App() {
         )}
       </main>
 
+
+      {loginOpen && (
+        <div className="modal-bg" onClick={() => setLoginOpen(false)}>
+          <div className="modal" role="dialog" aria-label="Sign in" onClick={(e) => e.stopPropagation()}>
+            <div className="logo-mark big">▲</div>
+            <h2>Welcome to Recipes</h2>
+            <p>Sign in to keep your searches and saved recipes with your account.</p>
+            <button className="oauth" onClick={login}>
+              <svg viewBox="0 0 48 48" width="20" height="20"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z" /><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z" /><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6z" /><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z" /></svg>
+              Continue with Google
+            </button>
+            {googleReady === false && <p className="notice">Google sign-in isn&apos;t configured yet.</p>}
+          </div>
+        </div>
+      )}
+
+      {busy === "in" && <FoodLoader message="Cooking up your account…" sub="Signing in with Google" />}
+      {busy === "out" && <FoodLoader message="Cleaning up the kitchen…" sub="Signing you out" />}
     </>
   );
 }
